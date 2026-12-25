@@ -2,7 +2,7 @@
 
 Browse an Android phone from your Mac over USB and drag files both ways. There's nothing to install on the phone.
 
-For macOS 15 or later, on Apple silicon and Intel.
+[Download for macOS 15 or later](https://apps.aryamanchandra.com/ferry), for Apple silicon and Intel.
 
 1. Connect the phone with a USB cable and unlock it.
 2. Tap its "Charging this device via USB" notification and choose **File transfer**.
@@ -21,6 +21,7 @@ Ferry has no network code. Files only move between your phone and your Mac.
 
 ## Limits
 
+- It's new, and so far only tested with a Nothing phone on macOS 27. If yours misbehaves, please open an issue with the phone's model.
 - The cable has to carry data. Some only charge.
 - You can't open other folders while a file is being sent to the phone.
 - Android hides some folders, such as other apps' data in `Android/data`.
