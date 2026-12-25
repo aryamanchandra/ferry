@@ -1,43 +1,47 @@
 # Ferry
 
-Browse an Android phone from your Mac and drag files both ways. Native SwiftUI, no dependencies, nothing to install on the phone.
+Browse an Android phone from your Mac over USB and drag files both ways. There's nothing to install on the phone.
+
+For macOS 15 or later, on Apple silicon and Intel.
+
+1. Connect the phone with a USB cable and unlock it.
+2. Tap its "Charging this device via USB" notification and choose **File transfer**.
+3. Drag files between Ferry and Finder.
+
+## How it works
+
+- **Files over 4 GB copy in full,** and you can keep browsing while files are saved to the Mac.
+- **Nothing half-finished looks finished.** A download keeps a temporary name until all of it has arrived.
+- **Replacing is safe.** The new file is sent to the phone before the old one is deleted.
+- **It takes the phone back from macOS.** The camera services `ptpcamerad` and `mscamerad-xpc` hold any Android phone they see. Ferry ends one only if it is holding your phone, and macOS starts it again when needed. If another app has the phone, Ferry tells you which one.
+
+## Privacy
+
+Ferry has no network code. Files only move between your phone and your Mac.
+
+## Limits
+
+- The cable has to carry data. Some only charge.
+- You can't open other folders while a file is being sent to the phone.
+- Android hides some folders, such as other apps' data in `Android/data`.
+- Quit Android File Transfer if you have it. Only one app can use the phone at a time.
+
+## Build
+
+Needs Xcode. There are no dependencies.
 
 ```bash
-./build.sh && open build/Ferry.app    # needs Xcode, runs on macOS 15+
+./build.sh install   # build, copy to /Applications and open
+./build.sh           # build only
+swift test           # uses a simulated phone
+FERRY_LIVE=1 swift test --filter LiveTests     # uses the connected phone, in a temporary folder. FERRY_LIVE=big adds a 4 GB file
+./build.sh debug && open build/Ferry.app --args --demo   # try the app without a phone
 ```
 
-On the phone: unlock it, tap the "Charging this device via USB" notification, choose **File transfer**.
+`./release.sh` makes the installer. `./release.sh --notarize` makes the one to share, using the developer account you're signed in to in Xcode.
 
-## Development
+`Sources/MTPKit` has the MTP protocol, USB access and copying. `Sources/Ferry` is the app. `SimulatedPhone.swift` follows the packet rules in Android's own `MtpServer.cpp` and `MtpFfsHandle.cpp`.
 
-```bash
-swift test                                                # no phone needed
-FERRY_LIVE=1 swift test --filter LiveTests                # real phone, works in its own temporary folder
-./build.sh debug && open build/Ferry.app --args --demo    # simulated phone (add --locked for a locked one)
-```
+## Licence
 
-| Where | What |
-| --- | --- |
-| `Sources/MTPKit` | The MTP protocol, USB access, copying. No UI. |
-| `Sources/Ferry` | The app. |
-| `Sources/MTPKit/SimulatedPhone.swift` | A phone backed by a folder, debug builds only. Follows the packet rules in Android's `MtpServer.cpp` and `MtpFfsHandle.cpp`. |
-
-## Why it's built this way
-
-- **macOS takes the phone first.** `ptpcamerad` and `mscamerad-xpc` claim anything camera-like, which includes Android phones. Ferry asks the kernel who holds the interface and ends that process only if it is one of those two system daemons, checked by path. macOS restarts them on demand. Any other app is named in the error instead.
-- **Downloads are chunked** with Android's `GetPartialObject64`, 4 MB at a time. That gives clean cancelling, retries after a glitch, files over 4 GB, and browsing during a download.
-- **Uploads are one transaction**, so browsing waits until the current file is sent.
-- **Nothing half-finished looks finished.** Downloads use a temporary name until complete. Replacing a file on the phone sends the new one before deleting the old one.
-- **Names from the phone are untrusted** and can't escape the destination folder.
-
-## Sharing it
-
-`build.sh` signs for this Mac only. To give it to others, use a Developer ID certificate and notarize:
-
-```bash
-SIGN_IDENTITY="Developer ID Application: …" ./build.sh
-ditto -c -k --keepParent build/Ferry.app Ferry.zip
-xcrun notarytool submit Ferry.zip --keychain-profile <profile> --wait && xcrun stapler staple build/Ferry.app
-```
-
-The Mac App Store isn't an option: its sandbox doesn't allow ending the camera daemons.
+[MIT](LICENSE)
