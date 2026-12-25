@@ -34,9 +34,10 @@ enum LocalName {
 func uniqueName(_ name: String, isTaken: (String) -> Bool) -> String {
     guard isTaken(name) else { return name }
     let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
-    for n in 2... {
+    var n = 2
+    while true {
         let candidate = ext.isEmpty ? "\(base) \(n)" : "\(base) \(n).\(ext)"
         if !isTaken(candidate) { return candidate }
+        n += 1
     }
-    fatalError("unreachable")
 }

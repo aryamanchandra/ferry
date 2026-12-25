@@ -35,6 +35,7 @@ public enum MTPError: Error, Equatable {
     /// Another program holds the phone's USB interface.
     case inUse(by: String?)
     case notEnoughSpace(needed: Int64, available: Int64)
+    case macFull(needed: Int64, available: Int64)
     case fileChanged
     case incomplete
     case unsupported
@@ -70,6 +71,8 @@ extension MTPError: LocalizedError {
         case .inUse(nil): "Another app is using the phone. Quit it and try again."
         case .notEnoughSpace(let needed, let available):
             "This needs \(needed.formatted(.byteCount(style: .file))), but only \(available.formatted(.byteCount(style: .file))) is free on the phone."
+        case .macFull(let needed, let available):
+            "This needs \(needed.formatted(.byteCount(style: .file))), but only \(available.formatted(.byteCount(style: .file))) is free on this disk."
         case .fileChanged: "The file changed while it was being copied."
         case .incomplete: "The phone sent only part of the file."
         case .unsupported: "This phone doesn’t support that."

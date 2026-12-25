@@ -253,6 +253,39 @@ let quiet: TransferReport = { _ in }
         }
     }
 
+    /// Uses a tiny disk image, so both the check up front and really running out are covered.
+    @Test func fullMacDisk() async throws {
+        let bench = try Bench(), image = bench.base.appending(path: "small.dmg"), disk = bench.base.appending(path: "disk")
+        func hdiutil(_ arguments: String...) throws {
+            let process = try Process.run(URL(filePath: "/usr/bin/hdiutil"), arguments: arguments + ["-quiet"])
+            process.waitUntilExit()
+            #expect(process.terminationStatus == 0)
+        }
+        try hdiutil("create", "-size", "4m", "-fs", "HFS+", "-volname", "FerryTest", image.path)
+        try hdiutil("attach", "-nobrowse", "-mountpoint", disk.path, image.path)
+        defer { try? hdiutil("detach", "-force", disk.path) }
+
+        try bench.file("a.bin", on: bench.phoneDisk, bytes(9_000_000))
+        let device = try await bench.connect()
+        let object = try #require(try await device.list(root).first)
+        await #expect { _ = try await device.download([object], into: disk, report: quiet) } throws: {
+            if case MTPError.macFull(9_000_000, _) = $0 { true } else { false }
+        }
+        // The disk fills up after the check.
+        try bench.file("a.bin", on: bench.phoneDisk, bytes(2_000_000))
+        let small = try #require(try await device.list(root).first)
+        // Ends the whole copy, where most errors only skip one file.
+        await #expect(throws: (any Error).self) {
+            _ = try await device.download([small], into: disk) { update in
+                guard case .started = update else { return }
+                for i in 0... { // Until it no longer fits.
+                    do { try Data(count: 250_000).write(to: disk.appending(path: "filler\(i)")) } catch { break }
+                }
+            }
+        }
+        #expect(try bench.names(disk).allSatisfy { !$0.hasSuffix("partial") && $0 != "a.bin" })
+    }
+
     @Test func hostileNamesStayInsideTheDestination() async throws {
         let bench = try Bench()
         try bench.file("evil", on: bench.phoneDisk, Data("x".utf8))

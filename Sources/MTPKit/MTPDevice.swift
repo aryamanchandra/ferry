@@ -56,9 +56,12 @@ public actor MTPDevice {
 
     /// Size of one USB request.
     static let requestSize = 1 << 20
-    /// Downloads ask for this much per transaction. Other work can run between chunks, and
-    /// cancelling never has to interrupt a transaction.
+    /// Downloads ask for this much per transaction, so other work can run between chunks.
     static let downloadChunk = 4 << 20
+
+    /// Cancelling waits for short transactions to end, which takes a moment and can't go wrong.
+    /// Only long ones, or ones of unknown length, are interrupted on the wire.
+    private func isWorthInterrupting(_ size: Int64?) -> Bool { size.map { $0 > Self.downloadChunk } ?? true }
 
     private init(_ transport: any MTPTransport) {
         self.transport = transport
@@ -198,7 +201,7 @@ public actor MTPDevice {
         var remaining = outgoing.size
         do {
             repeat {
-                try Task.checkCancellation()
+                if isWorthInterrupting(outgoing.size) { try Task.checkCancellation() }
                 let count = Int(min(remaining, Int64(Self.requestSize - buffer.count)))
                 if count > 0 {
                     let data = try outgoing.read(count)
@@ -212,10 +215,10 @@ public actor MTPDevice {
             // The phone can't see the end of data that exactly fills its last packet.
             if total % Int64(transport.packetSize) == 0 { try transport.write(Data(), timeout: timeout) }
         } catch MTPError.stalled {
-            // The phone gave up early and says why in its response.
+            // The phone gave up early. It may say why, but Android usually just stops.
             transport.reset()
-            let (header, _) = try receiveHeader(transaction: id)
-            throw MTPError.response(header.code)
+            let reply = try? receiveHeader(transaction: id, timeout: 2).0
+            throw MTPError.response(reply.map(\.code) ?? ResponseCode.generalError)
         } catch let error as MTPError where error != .fileChanged {
             throw error
         } catch {
@@ -224,11 +227,11 @@ public actor MTPDevice {
         }
     }
 
-    private func receiveHeader(transaction id: UInt32) throws -> (Header, Data) {
+    private func receiveHeader(transaction id: UInt32, timeout: TimeInterval? = nil) throws -> (Header, Data) {
         // One packet at a time: it always completes, even on phones that forget the final empty packet.
         // An empty read is the end marker of the previous phase.
         for _ in 0..<3 {
-            let data = try transport.read(transport.packetSize, timeout: timeout)
+            let data = try transport.read(transport.packetSize, timeout: timeout ?? self.timeout)
             if data.isEmpty { continue }
             let header = try Header(data)
             guard header.transaction == id, header.kind == .data || header.kind == .response else {
@@ -248,7 +251,7 @@ public actor MTPDevice {
         do {
             if !first.isEmpty { try sink(first) }
             while known.map({ received < $0 }) ?? !ended {
-                try Task.checkCancellation()
+                if isWorthInterrupting(known) { try Task.checkCancellation() }
                 let wanted = known.map { Int(min($0 - received, Int64(Self.requestSize))) } ?? Self.requestSize
                 let count = (wanted + packet - 1) / packet * packet
                 let data = try transport.read(count, timeout: timeout)

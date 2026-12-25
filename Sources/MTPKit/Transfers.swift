@@ -70,7 +70,11 @@ extension MTPDevice {
             }
         }
         let files = plan.filter { !$0.object.isFolder }
-        report(.planned(files: files.count, bytes: files.reduce(0) { $0 + $1.object.size }))
+        let bytes = files.reduce(0) { $0 + $1.object.size }
+        report(.planned(files: files.count, bytes: bytes))
+        if let directory = targets.first?.1.deletingLastPathComponent(), let free = freeSpace(directory), bytes > free {
+            throw MTPError.macFull(needed: bytes, available: free)
+        }
 
         for (object, url) in plan {
             try Task.checkCancellation()
@@ -220,11 +224,18 @@ extension MTPDevice {
     private func failure(_ name: String, _ error: any Error) throws -> TransferFailure {
         switch error {
         case is CancellationError, MTPError.disconnected, MTPError.timeout, MTPError.usb,
-             MTPError.response(ResponseCode.storeFull), CocoaError.fileWriteOutOfSpace:
+             MTPError.response(ResponseCode.storeFull), CocoaError.fileWriteOutOfSpace, POSIXError.ENOSPC:
             throw error
         default:
             return TransferFailure(name: name, message: error.localizedDescription)
         }
+    }
+
+    /// The first figure counts space macOS can clear, but is zero on disks where it doesn't apply.
+    private func freeSpace(_ url: URL) -> Int64? {
+        let keys: Set<URLResourceKey> = [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey]
+        guard let values = try? url.resourceValues(forKeys: keys), let plain = values.volumeAvailableCapacity else { return nil }
+        return max(values.volumeAvailableCapacityForImportantUsage ?? 0, Int64(plain))
     }
 
     private func exists(_ url: URL) -> Bool { (try? url.checkResourceIsReachable()) ?? false }

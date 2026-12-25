@@ -69,6 +69,28 @@ struct LiveTests {
             await #expect(throws: CancellationError.self) { _ = try await task.value }
             let left = try await timed("list after cancel") { try await device.list(inside) }
             #expect(left.isEmpty, "\(left)")
+
+            // The same for a download.
+            let largest = try #require(sent.max { $0.size < $1.size })
+            let saving = Task { try await device.download([largest], into: bench.mac, report: quiet) }
+            try await Task.sleep(for: .milliseconds(500))
+            saving.cancel()
+            await #expect(throws: CancellationError.self) { _ = try await saving.value }
+            #expect(try bench.names(bench.mac) == ["new", "up"])
+
+            // Clicking through folders quickly drops listings that are still arriving.
+            let busiest = try #require(items.first { $0.name == "DCIM" })
+            for folder in try await device.list(MTPLocation(storage: storage.id, folder: busiest.id)) where folder.isFolder {
+                for delay in [0, 20, 90, 250] {
+                    let listing = Task { try await device.list(MTPLocation(storage: storage.id, folder: folder.id)) }
+                    try await Task.sleep(for: .milliseconds(delay))
+                    listing.cancel()
+                    _ = try? await listing.value
+                    let start = clock.now
+                    #expect(try await device.storages().count > 0)
+                    #expect(clock.now - start < .seconds(1), "Slow after a dropped listing")
+                }
+            }
         } catch {
             try? await device.delete(folder)
             await device.close()
