@@ -61,24 +61,24 @@ public final class USBTransport: MTPTransport, @unchecked Sendable {
     /// and they hold the interface. launchd restarts them when they are next needed.
     private static let cameraDaemons = ["/usr/libexec/ptpcamerad", "/mscamerad-xpc.xpc/"]
 
+    /// IOUSBHost reports "internal error" for any failed open, so the registry decides whether
+    /// somebody else has the phone, not the error code.
     private static func claim(_ service: io_service_t) throws -> IOUSBHostInterface {
-        var owner: String?
+        var failure = MTPError.inUse(by: nil)
         for _ in 0..<25 {
             do {
                 return try IOUSBHostInterface(__ioService: service, options: [], queue: nil, interestHandler: nil)
             } catch {
-                guard translate(error) == .inUse(by: nil) else { throw translate(error) }
+                failure = translate(error)
+                if failure == .disconnected { throw failure }
             }
             if let (pid, name) = currentOwner(of: service) {
-                owner = name
-                if isCameraDaemon(pid) {
-                    kill(pid, SIGKILL)
-                    owner = nil
-                }
+                failure = .inUse(by: name)
+                if isCameraDaemon(pid) { kill(pid, SIGKILL) }
             }
             Thread.sleep(forTimeInterval: 0.12)
         }
-        throw MTPError.inUse(by: owner)
+        throw failure
     }
 
     /// The kernel records the owner as `pid 123, name`, on the interface or on the whole device.

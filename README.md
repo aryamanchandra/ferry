@@ -12,6 +12,7 @@ On the phone: unlock it, tap the "Charging this device via USB" notification, ch
 
 ```bash
 swift test                                                # no phone needed
+FERRY_LIVE=1 swift test --filter LiveTests                # real phone, works in its own temporary folder
 ./build.sh debug && open build/Ferry.app --args --demo    # simulated phone (add --locked for a locked one)
 ```
 
